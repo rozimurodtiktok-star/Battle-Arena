@@ -66,6 +66,27 @@
 
   #pause-hint { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); color:#fff; opacity:0.6; font-size:12px; z-index:10; text-shadow:0 2px 6px rgba(0,0,0,0.8); }
 
+  #crosshair.hit-hover::before, #crosshair.hit-hover::after { background:#ff3b3b; box-shadow:0 0 8px #ff3b3b; }
+
+  #buff-bar { position:absolute; top:70px; left:16px; z-index:12; display:flex; flex-direction:column; gap:6px; }
+  .buff-icon {
+    display:flex; align-items:center; gap:6px; background:rgba(0,0,0,0.5); border:1px solid rgba(255,255,255,0.25);
+    border-radius:20px; padding:5px 12px 5px 8px; color:#fff; font-size:12px; font-weight:700;
+    text-shadow:0 2px 4px rgba(0,0,0,0.8);
+  }
+  .buff-icon .em { font-size:16px; }
+
+  #pickup-toast {
+    position:absolute; top:40%; left:50%; transform:translate(-50%,-50%); z-index:20;
+    color:#fff; font-size:20px; font-weight:800; text-shadow:0 2px 10px rgba(0,0,0,0.9);
+    opacity:0; pointer-events:none;
+  }
+  @keyframes toastPop { 0%{opacity:0; transform:translate(-50%,-50%) scale(0.7);} 20%{opacity:1; transform:translate(-50%,-50%) scale(1.1);} 30%{transform:translate(-50%,-50%) scale(1);} 80%{opacity:1;} 100%{opacity:0; transform:translate(-50%,-60%) scale(1);} }
+  #pickup-toast.show { animation: toastPop 1.4s ease forwards; }
+
+  .sens-row { display:flex; align-items:center; gap:10px; justify-content:center; margin:14px 0; color:#fff; font-size:13px; }
+  .sens-row input[type=range] { width:160px; }
+
   #joystick-zone { position:absolute; bottom:20px; left:20px; width:120px; height:120px; border-radius:50%; background:rgba(255,255,255,0.12); border:2px solid rgba(255,255,255,0.3); z-index:25; display:none; touch-action:none; }
   #joystick-knob { position:absolute; width:50px; height:50px; border-radius:50%; background:rgba(255,255,255,0.4); top:35px; left:35px; touch-action:none; }
   #fire-btn { position:absolute; bottom:40px; right:30px; width:80px; height:80px; border-radius:50%; background:rgba(255,50,50,0.35); border:2px solid rgba(255,255,255,0.4); z-index:25; display:none; align-items:center; justify-content:center; color:#fff; font-size:12px; font-weight:700; touch-action:none; text-align:center; }
@@ -78,6 +99,8 @@
 <div id="chdot"></div>
 <div id="hitmarker"></div>
 <div id="killfeed"></div>
+<div id="buff-bar"></div>
+<div id="pickup-toast"></div>
 <canvas id="minimap" width="130" height="130"></canvas>
 
 <div id="lang-switch">
@@ -120,6 +143,11 @@
   <p id="menuP1">Kirish uchun ekranga bosing (sichqoncha bloklanadi)</p>
   <p id="menuP2">WASD — harakat | Sichqoncha — qarash | Chap tugma — o'q uzish</p>
   <p id="menuP3">R — qayta zaryadlash | SHIFT — yugurish | SPACE — sakrash | ESC — pauza</p>
+  <div class="sens-row">
+    <span id="sensLabel">Sezgirlik</span>
+    <input type="range" id="sensSlider" min="20" max="150" value="45">
+    <span id="sensValue">45%</span>
+  </div>
   <button class="btn" id="startBtn">JANGGA KIRISH</button>
 </div>
 
@@ -289,6 +317,11 @@ const AudioSys = {
     if (!this.ctx) return;
     this.tone(220, 0.12, 'sine', 0.25, null, 440);
   },
+  pickup(){
+    if (!this.ctx) return;
+    this.tone(660, 0.09, 'sine', 0.3, null, 990);
+    setTimeout(()=>this.tone(880, 0.12, 'sine', 0.3, null, 1320), 80);
+  },
   footstep(){
     if (!this.ctx) return;
     this.noise(0.04, 0.06);
@@ -337,6 +370,26 @@ document.getElementById('muteBtn').addEventListener('click', ()=>{
   const muted = AudioSys.toggleMute();
   document.getElementById('muteBtn').textContent = muted ? '🔇' : '🔊';
 });
+
+// ============ SEZGIRLIK (boshqarishni osonlashtirish) ============
+let mouseSensitivity = 0.0022 * (45/70);
+const sensSlider = document.getElementById('sensSlider');
+const sensValue = document.getElementById('sensValue');
+function wireSensSlider(){
+  const s = document.getElementById('sensSlider');
+  const v = document.getElementById('sensValue');
+  if (!s) return;
+  s.value = Math.round((mouseSensitivity/0.0022)*70);
+  v.textContent = s.value + '%';
+  s.addEventListener('input', ()=>{
+    mouseSensitivity = 0.0022 * (s.value/70);
+    v.textContent = s.value + '%';
+    localStorage.setItem('gameSens', s.value);
+  });
+}
+const savedSens = localStorage.getItem('gameSens');
+if (savedSens) mouseSensitivity = 0.0022 * (savedSens/70);
+wireSensSlider();
 
 // ============ ASOSIY SOZLAMALAR ============
 const isTouchDevice = 'ontouchstart' in window;
@@ -433,7 +486,8 @@ flashLight.position.set(0.25,-0.2,-1.0);
 camera.add(flashLight);
 
 // ============ HARAKAT ============
-const player = { x:0, z:15, y:0, yaw:0, pitch:0, velY:0, onGround:true, speed:0.14, running:false, lastStep:0 };
+const player = { x:0, z:15, y:0, yaw:0, pitch:0, velY:0, onGround:true, speed:0.14, running:false, lastStep:0,
+  speedBoostTimer:0, shieldTimer:0, damageBoostTimer:0 };
 const keys = {};
 document.addEventListener('keydown', e=>{
   keys[e.code]=true;
@@ -466,10 +520,16 @@ function togglePause(){
     msg.innerHTML = `
       <div id="menu-lang-switch"></div>
       <h1>⏸ ${t.pause}</h1>
+      <div class="sens-row">
+        <span id="sensLabel">${currentLang==='uz'?'Sezgirlik':currentLang==='ru'?'Чувствительность':'Sensitivity'}</span>
+        <input type="range" id="sensSlider" min="20" max="150" value="45">
+        <span id="sensValue">45%</span>
+      </div>
       <button class="btn" id="resumeBtn">${t.resume}</button>
       <p style="margin-top:14px;"><span class="lang-btn" id="quitBtn" style="display:inline-block;">${t.quit}</span></p>
     `;
     msg.style.display = 'block';
+    wireSensSlider();
     document.getElementById('resumeBtn').addEventListener('click', ()=>{
       paused = false;
       gameRunning = true;
@@ -524,8 +584,8 @@ document.addEventListener('pointerlockchange', ()=>{
 
 document.addEventListener('mousemove', e=>{
   if (!pointerLocked || !gameRunning) return;
-  player.yaw -= e.movementX * 0.0022;
-  player.pitch -= e.movementY * 0.0022;
+  player.yaw -= e.movementX * mouseSensitivity;
+  player.pitch -= e.movementY * mouseSensitivity;
   player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
 });
 
@@ -571,8 +631,8 @@ renderer.domElement.addEventListener('touchstart', e=>{
 renderer.domElement.addEventListener('touchmove', e=>{
   for (const t of e.changedTouches){
     if (t.identifier===lookTouchId){
-      player.yaw -= (t.clientX-lastLookX)*0.004;
-      player.pitch -= (t.clientY-lastLookY)*0.004;
+      player.yaw -= (t.clientX-lastLookX)*mouseSensitivity*1.8;
+      player.pitch -= (t.clientY-lastLookY)*mouseSensitivity*1.8;
       player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
       lastLookX=t.clientX; lastLookY=t.clientY;
     }
@@ -604,17 +664,39 @@ function shoot(){
 
   const enemyMeshes = enemies.filter(e=>e.alive).map(en=>en.hitbox);
   const hits = raycaster.intersectObjects(enemyMeshes, false);
+  let hitEnemy = null;
+  let hitPoint = null;
+
+  if (hits.length){
+    hitEnemy = enemies.find(en=>en.hitbox===hits[0].object);
+    hitPoint = hits[0].point;
+  } else {
+    // AIM-ASSIST: to'g'ridan-to'g'ri tegmasa ham, nishon markazga yaqin bo'lsa hisoblaymiz
+    let bestEnemy = null, bestAngle = 0.09; // ~5 daraja tolerantlik
+    enemies.filter(e=>e.alive).forEach(en=>{
+      const toEnemy = en.hitbox.getWorldPosition(new THREE.Vector3()).sub(origin);
+      const dist = toEnemy.length();
+      if (dist > 55) return;
+      toEnemy.normalize();
+      const angle = dir.angleTo(toEnemy);
+      if (angle < bestAngle){ bestAngle = angle; bestEnemy = en; }
+    });
+    if (bestEnemy){
+      hitEnemy = bestEnemy;
+      hitPoint = bestEnemy.hitbox.getWorldPosition(new THREE.Vector3());
+    }
+  }
 
   const trailMat = new THREE.LineBasicMaterial({color:0xffff00, transparent:true, opacity:0.8});
-  const endPoint = hits.length ? hits[0].point : origin.clone().add(dir.clone().multiplyScalar(80));
+  const endPoint = hitPoint || origin.clone().add(dir.clone().multiplyScalar(80));
   const trailGeo = new THREE.BufferGeometry().setFromPoints([origin, endPoint]);
   const trail = new THREE.Line(trailGeo, trailMat);
   scene.add(trail);
   bulletTrails.push({mesh:trail, life:6});
 
-  if (hits.length){
-    const hitEnemy = enemies.find(en=>en.hitbox===hits[0].object);
-    if (hitEnemy) damageEnemy(hitEnemy, 34);
+  if (hitEnemy){
+    const dmg = player.damageBoostTimer>0 ? 68 : 34;
+    damageEnemy(hitEnemy, dmg);
     showHitmarker();
     AudioSys.hitmarker();
   }
@@ -655,7 +737,7 @@ function spawnEnemy(){
   head.castShadow = true;
   group.add(head);
 
-  const hitbox = new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.5,2.1,8), new THREE.MeshBasicMaterial({visible:false}));
+  const hitbox = new THREE.Mesh(new THREE.CylinderGeometry(0.65,0.65,2.2,8), new THREE.MeshBasicMaterial({visible:false}));
   hitbox.position.y = 1.05;
   group.add(hitbox);
 
@@ -673,7 +755,7 @@ function spawnEnemy(){
   scene.add(group);
   enemies.push({
     group, hpBarBg, hitbox, hpBar, health:100, maxHealth:100,
-    speed: 0.035 + Math.random()*0.02,
+    speed: 0.026 + Math.random()*0.016,
     shootCooldown: Math.random()*60,
     alive:true
   });
@@ -743,17 +825,125 @@ function updateEnemies(dt){
     en.shootCooldown -= dt;
     if (dist < 30 && en.shootCooldown <= 0){
       en.shootCooldown = 70 + Math.random()*50;
-      const hitChance = Math.max(0.15, 0.55 - dist*0.012);
+      const hitChance = Math.max(0.08, 0.4 - dist*0.011);
       if (Math.random() < hitChance && health>0){
-        const dmg = 5 + Math.random()*10;
-        health = Math.max(0, health - dmg);
-        flashDamage();
-        AudioSys.playerHit();
-        updateHUD();
-        if (health<=0) onPlayerDeath();
+        if (player.shieldTimer > 0){
+          AudioSys.hitmarker();
+        } else {
+          const dmg = 5 + Math.random()*10;
+          health = Math.max(0, health - dmg);
+          flashDamage();
+          AudioSys.playerHit();
+          updateHUD();
+          if (health<=0) onPlayerDeath();
+        }
       }
     }
   });
+}
+
+// ============ BONUSLAR (PICKUPS) ============
+const pickups = [];
+const PICKUP_TYPES = {
+  health: { color:0xff3b5c, emissive:0xff3b5c, label:{uz:'+40 Sog\'lik', ru:'+40 Здоровье', en:'+40 Health'}, icon:'❤️' },
+  ammo:   { color:0xffd200, emissive:0xffd200, label:{uz:'To\'liq O\'q', ru:'Полный боезапас', en:'Full Ammo'}, icon:'🔸' },
+  speed:  { color:0x29e0ff, emissive:0x29e0ff, label:{uz:'Tezlik +', ru:'Скорость +', en:'Speed Boost'}, icon:'⚡' },
+  shield: { color:0x7bff6b, emissive:0x7bff6b, label:{uz:'Himoya', ru:'Щит', en:'Shield'}, icon:'🛡️' },
+  damage: { color:0xff8a00, emissive:0xff8a00, label:{uz:'Zarba x2', ru:'Урон x2', en:'Damage x2'}, icon:'💥' }
+};
+
+function spawnPickup(){
+  const types = Object.keys(PICKUP_TYPES);
+  const type = types[Math.floor(Math.random()*types.length)];
+  const cfg = PICKUP_TYPES[type];
+
+  const group = new THREE.Group();
+  const core = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.4),
+    new THREE.MeshStandardMaterial({color:cfg.color, emissive:cfg.emissive, emissiveIntensity:0.9, roughness:0.3, metalness:0.4})
+  );
+  group.add(core);
+  const glowLight = new THREE.PointLight(cfg.color, 1.2, 4);
+  glowLight.position.y = 0.2;
+  group.add(glowLight);
+
+  let x, z, tries=0;
+  do {
+    x = (Math.random()-0.5)*2*ARENA*0.85;
+    z = player.z + (Math.random()-0.5)*2*ARENA*0.85;
+    tries++;
+  } while (collidesBuilding(x,z) && tries<20);
+
+  group.position.set(x, 0.9, z);
+  scene.add(group);
+  pickups.push({ group, type, spawnTime: Date.now() });
+}
+
+function updatePickups(dt){
+  pickups.forEach(p=>{
+    p.group.rotation.y += 0.04*dt;
+    p.group.position.y = 0.9 + Math.sin(Date.now()*0.003 + p.group.position.x)*0.15;
+  });
+
+  for (let i=pickups.length-1;i>=0;i--){
+    const p = pickups[i];
+    const dx = player.x - p.group.position.x;
+    const dz = player.z - p.group.position.z;
+    if (Math.hypot(dx,dz) < 1.3){
+      collectPickup(p.type);
+      scene.remove(p.group);
+      pickups.splice(i,1);
+    }
+  }
+
+  // Vaqti-vaqti bilan yangi bonus qo'shish (maksimal 5 tagacha)
+  if (pickups.length < 5 && Math.random() < 0.004*dt){
+    spawnPickup();
+  }
+}
+
+function collectPickup(type){
+  AudioSys.pickup();
+  showPickupToast(PICKUP_TYPES[type].icon + ' ' + PICKUP_TYPES[type].label[currentLang]);
+  if (type==='health'){
+    health = Math.min(maxHealth, health + 40);
+  } else if (type==='ammo'){
+    ammo = maxAmmo;
+    reloading = false;
+    document.getElementById('reload-msg').textContent='';
+  } else if (type==='speed'){
+    player.speedBoostTimer = 480;
+  } else if (type==='shield'){
+    player.shieldTimer = 300;
+  } else if (type==='damage'){
+    player.damageBoostTimer = 600;
+  }
+  updateHUD();
+}
+
+function showPickupToast(text){
+  const toast = document.getElementById('pickup-toast');
+  toast.textContent = text;
+  toast.classList.remove('show');
+  void toast.offsetWidth;
+  toast.classList.add('show');
+}
+
+function updateBuffTimers(dt){
+  let changed = false;
+  if (player.speedBoostTimer>0){ player.speedBoostTimer -= dt; changed=true; }
+  if (player.shieldTimer>0){ player.shieldTimer -= dt; changed=true; }
+  if (player.damageBoostTimer>0){ player.damageBoostTimer -= dt; changed=true; }
+  if (changed) renderBuffBar();
+}
+
+function renderBuffBar(){
+  const bar = document.getElementById('buff-bar');
+  let html = '';
+  if (player.speedBoostTimer>0) html += `<div class="buff-icon"><span class="em">⚡</span>${Math.ceil(player.speedBoostTimer/60)}s</div>`;
+  if (player.shieldTimer>0) html += `<div class="buff-icon"><span class="em">🛡️</span>${Math.ceil(player.shieldTimer/60)}s</div>`;
+  if (player.damageBoostTimer>0) html += `<div class="buff-icon"><span class="em">💥</span>${Math.ceil(player.damageBoostTimer/60)}s</div>`;
+  bar.innerHTML = html;
 }
 
 function flashDamage(){
@@ -819,6 +1009,24 @@ function drawMinimap(){
   miniCtx.stroke();
 }
 
+function updateAimHover(){
+  if (!pointerLocked) return;
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const origin = camera.getWorldPosition(new THREE.Vector3());
+  const crosshair = document.getElementById('crosshair');
+  let hovering = false;
+  enemies.filter(e=>e.alive).forEach(en=>{
+    if (hovering) return;
+    const toEnemy = en.hitbox.getWorldPosition(new THREE.Vector3()).sub(origin);
+    const dist = toEnemy.length();
+    if (dist > 55) return;
+    toEnemy.normalize();
+    if (dir.angleTo(toEnemy) < 0.09) hovering = true;
+  });
+  crosshair.classList.toggle('hit-hover', hovering);
+}
+
 // ============ O'YIN HOLATI ============
 function updateHUD(){
   document.getElementById('health-inner').style.width = Math.max(0,health) + '%';
@@ -859,10 +1067,15 @@ function onPlayerDeath(){
 function resetGame(toMenu){
   health = 100; ammo = maxAmmo; score = 0; wave = 1; kills = 0; killsToNextWave = 5; reloading=false;
   player.x = 0; player.z = 15; player.yaw = 0; player.pitch = 0;
+  player.speedBoostTimer = 0; player.shieldTimer = 0; player.damageBoostTimer = 0;
   enemies.forEach(en=>{ if(en.alive) scene.remove(en.group); });
   enemies.length = 0;
+  pickups.forEach(p=>scene.remove(p.group));
+  pickups.length = 0;
   for (let i=0;i<4;i++) spawnEnemy();
+  for (let i=0;i<3;i++) spawnPickup();
   document.getElementById('killfeed').innerHTML='';
+  document.getElementById('buff-bar').innerHTML='';
   updateHUD();
   if (toMenu){
     gameRunning = false;
@@ -889,7 +1102,8 @@ function updateMovement(dt){
   const len = Math.hypot(moveX, moveZ);
   if (len > 0.01){
     moveX/=len; moveZ/=len;
-    const speedMult = player.running ? 1.7 : 1;
+    let speedMult = player.running ? 1.7 : 1;
+    if (player.speedBoostTimer > 0) speedMult *= 1.6;
     const cos = Math.cos(player.yaw), sin = Math.sin(player.yaw);
     const worldX = moveX*cos - moveZ*sin;
     const worldZ = moveX*sin + moveZ*cos;
@@ -947,6 +1161,7 @@ function updateTrails(){
 
 // ============ BOSHLASH ============
 for (let i=0;i<4;i++) spawnEnemy();
+for (let i=0;i<3;i++) spawnPickup();
 applyLanguage();
 updateHUD();
 
@@ -959,6 +1174,9 @@ function animate(){
     updateMovement(dt);
     updateEnemies(dt);
     updateTrails();
+    updatePickups(dt);
+    updateBuffTimers(dt);
+    updateAimHover();
     drawMinimap();
   }
 
